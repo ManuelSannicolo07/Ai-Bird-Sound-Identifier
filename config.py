@@ -1,4 +1,9 @@
+import os
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
 PATH_DATASET = r"C:\Users\Utente\.cache\kagglehub\competitions\birdclef-2025"
 PATH_TRAIN_CSV= f"{PATH_DATASET}/train.csv"
 PATH_TAXONOMY_CSV= f"{PATH_DATASET}/taxonomy.csv"
+PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 
+PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
