@@ -1,0 +1,1 @@
+PATH_DATASET = "C:\Users\Utente\.cache\kagglehub\competitions\birdclef-2025"
