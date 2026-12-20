@@ -1,14 +1,12 @@
 import os
 
-# --------------------------------------------------
-# Project paths
-# --------------------------------------------------
-
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-
 KAGGLE_INPUT = "/kaggle/input"
 
-# Audio dataset
+# ==================================================
+# DATASET PATHS
+# ==================================================
+
 _possible_dataset_paths = [
     os.path.join(KAGGLE_INPUT, "competitions", "birdclef-2025"),
     os.path.join(KAGGLE_INPUT, "birdclef-2025"),
@@ -25,17 +23,24 @@ if PATH_DATASET is None:
 if PATH_DATASET is None:
     raise FileNotFoundError(
         "BirdCLEF dataset not found. "
-        "Check that the BirdCLEF 2025 dataset is attached to the notebook."
+        "Check that the dataset is attached to Kaggle."
     )
 
 PATH_TRAIN_CSV = os.path.join(PATH_DATASET, "train.csv")
 PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 
-# Metadata CSV
+# ==================================================
+# PREPARED METADATA
+# ==================================================
+
 PATH_METADATA = os.environ.get(
     "BIRD_METADATA_PATH",
-    os.path.join(KAGGLE_INPUT, "datasets", "manuelsannicol",
-                 "bird-recognizer-prepared-metadata")
+    os.path.join(
+        KAGGLE_INPUT,
+        "datasets",
+        "manuelsannicol",
+        "bird-recognizer-prepared-metadata"
+    )
 )
 
 PATH_TRAIN_SEGMENTS = os.path.join(
@@ -48,7 +53,10 @@ PATH_VAL_SEGMENTS = os.path.join(
     "val_segments.csv"
 )
 
-# Output directories
+# ==================================================
+# OUTPUT DIRECTORIES
+# ==================================================
+
 PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
 PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
 PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
@@ -62,9 +70,9 @@ for path in [
 ]:
     os.makedirs(path, exist_ok=True)
 
-# --------------------------------------------------
-# Audio preprocessing configuration
-# --------------------------------------------------
+# ==================================================
+# AUDIO PREPROCESSING
+# ==================================================
 
 SAMPLE_RATE = 32000
 SEGMENT_DURATION = 5
@@ -77,3 +85,23 @@ FMIN = 0
 FMAX = SAMPLE_RATE // 2
 
 OVERLAP = 0.5
+
+# ==================================================
+# TRAINING
+# ==================================================
+
+BATCH_SIZE = 32
+EPOCHS = 5
+
+LEARNING_RATE = 0.001
+
+MAX_SEGMENTS_PER_RECORDING = 32
+
+NUM_WORKERS = 4
+
+USE_AMP = True
+
+# Save a checkpoint every N training batches.
+CHECKPOINT_EVERY_N_BATCHES = 250
+
+SEED = 42

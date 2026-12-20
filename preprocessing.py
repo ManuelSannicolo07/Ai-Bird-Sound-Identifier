@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -27,6 +28,7 @@ def segment_audio(
         segment = audio[start:end]
 
         if len(segment) < segment_samples:
+
             segment = np.pad(
                 segment,
                 (0, segment_samples - len(segment))
@@ -35,7 +37,10 @@ def segment_audio(
         segments.append({
             "audio": segment.astype(np.float32),
             "start_time": start / sample_rate,
-            "end_time": min(end / sample_rate, len(audio) / sample_rate)
+            "end_time": min(
+                end / sample_rate,
+                len(audio) / sample_rate
+            )
         })
 
         if end >= len(audio):
@@ -78,9 +83,19 @@ def generate_segments_metadata(
             start += hop_duration
 
         if (i + 1) % 1000 == 0:
-            print(f"Processed {i + 1}/{len(df)} recordings")
+            print(
+                f"Processed {i + 1}/{len(df)} recordings"
+            )
 
     return pd.DataFrame(metadata)
+
+
+# Cache audio sample rates.
+# Each DataLoader worker has its own cache.
+@lru_cache(maxsize=4096)
+def get_audio_sample_rate(audio_path):
+
+    return sf.info(audio_path).samplerate
 
 
 def extract_mel_spectrogram(
@@ -92,9 +107,9 @@ def extract_mel_spectrogram(
     n_mels=config.N_MELS
 ):
 
-    # --------------------------------------------------
+    # ==================================================
     # 1. Audio path
-    # --------------------------------------------------
+    # ==================================================
 
     audio_path = os.path.join(
         config.PATH_TRAIN_AUDIO,
@@ -102,17 +117,22 @@ def extract_mel_spectrogram(
     )
 
     if not os.path.isfile(audio_path):
+
         raise FileNotFoundError(
             f"Audio file not found: {audio_path}"
         )
 
-    # --------------------------------------------------
-    # 2. Read audio using its original sample rate
-    # --------------------------------------------------
+    # ==================================================
+    # 2. Read audio
+    # ==================================================
 
-    original_sample_rate = sf.info(audio_path).samplerate
+    original_sample_rate = get_audio_sample_rate(
+        audio_path
+    )
 
-    start_sample = int(start_time * original_sample_rate)
+    start_sample = int(
+        start_time * original_sample_rate
+    )
 
     segment_samples = int(
         segment_duration * original_sample_rate
@@ -125,16 +145,16 @@ def extract_mel_spectrogram(
         dtype="float32"
     )
 
-    # --------------------------------------------------
-    # 3. Convert stereo to mono
-    # --------------------------------------------------
+    # ==================================================
+    # 3. Stereo to mono
+    # ==================================================
 
     if audio.ndim == 2:
         audio = np.mean(audio, axis=1)
 
-    # --------------------------------------------------
-    # 4. Resample if necessary
-    # --------------------------------------------------
+    # ==================================================
+    # 4. Resampling
+    # ==================================================
 
     if original_sample_rate != config.SAMPLE_RATE:
 
@@ -146,9 +166,9 @@ def extract_mel_spectrogram(
 
     audio = audio.astype(np.float32)
 
-    # --------------------------------------------------
-    # 5. Ensure fixed segment length
-    # --------------------------------------------------
+    # ==================================================
+    # 5. Fixed segment length
+    # ==================================================
 
     target_samples = int(
         segment_duration * config.SAMPLE_RATE
@@ -162,11 +182,12 @@ def extract_mel_spectrogram(
         )
 
     else:
+
         audio = audio[:target_samples]
 
-    # --------------------------------------------------
-    # 6. Generate Mel Spectrogram
-    # --------------------------------------------------
+    # ==================================================
+    # 6. Mel Spectrogram
+    # ==================================================
 
     mel_spec = librosa.feature.melspectrogram(
         y=audio,
@@ -178,9 +199,9 @@ def extract_mel_spectrogram(
         fmax=config.FMAX
     )
 
-    # --------------------------------------------------
+    # ==================================================
     # 7. Convert to decibels
-    # --------------------------------------------------
+    # ==================================================
 
     mel_spec_db = librosa.power_to_db(
         mel_spec,

@@ -18,23 +18,33 @@ from dataset import BirdSoundDataset
 from model import BirdSoundCNN
 
 
-# --------------------------------------------------
-# 1. Configuration
-# --------------------------------------------------
+# ==================================================
+# CONFIGURATION
+# ==================================================
 
 DEVICE = torch.device(
     "cuda" if torch.cuda.is_available() else "cpu"
 )
 
-BATCH_SIZE = 32
-EPOCHS = 5
-LEARNING_RATE = 0.001
+BATCH_SIZE = config.BATCH_SIZE
+EPOCHS = config.EPOCHS
+LEARNING_RATE = config.LEARNING_RATE
 
-MAX_SEGMENTS_PER_RECORDING = 32
+MAX_SEGMENTS_PER_RECORDING = (
+    config.MAX_SEGMENTS_PER_RECORDING
+)
 
-NUM_WORKERS = 4
+NUM_WORKERS = config.NUM_WORKERS
 
-USE_AMP = DEVICE.type == "cuda"
+USE_AMP = (
+    config.USE_AMP and DEVICE.type == "cuda"
+)
+
+CHECKPOINT_EVERY_N_BATCHES = (
+    config.CHECKPOINT_EVERY_N_BATCHES
+)
+
+SEED = config.SEED
 
 TRAIN_CSV = config.PATH_TRAIN_SEGMENTS
 VAL_CSV = config.PATH_VAL_SEGMENTS
@@ -52,11 +62,12 @@ BEST_MODEL = os.path.join(
 )
 
 
-# --------------------------------------------------
-# 2. Reproducibility
-# --------------------------------------------------
+train_loss = 0.0
+train_batch_count = 0
 
-SEED = 42
+# ==================================================
+# REPRODUCIBILITY
+# ==================================================
 
 random.seed(SEED)
 np.random.seed(SEED)
@@ -65,10 +76,17 @@ torch.manual_seed(SEED)
 if torch.cuda.is_available():
     torch.cuda.manual_seed_all(SEED)
 
+if DEVICE.type == "cuda":
+    torch.backends.cudnn.benchmark = True
 
-# --------------------------------------------------
-# 3. Check environment
-# --------------------------------------------------
+
+# ==================================================
+# ENVIRONMENT
+# ==================================================
+
+print("=" * 60)
+print("BIRD SOUND RECOGNIZER")
+print("=" * 60)
 
 print("Device:", DEVICE)
 
@@ -80,6 +98,8 @@ if torch.cuda.is_available():
         "Number of GPUs:",
         torch.cuda.device_count()
     )
+
+print("AMP enabled:", USE_AMP)
 
 print("Training CSV:", TRAIN_CSV)
 print("Validation CSV:", VAL_CSV)
@@ -94,9 +114,9 @@ if not os.path.isdir(config.PATH_TRAIN_AUDIO):
     raise FileNotFoundError(config.PATH_TRAIN_AUDIO)
 
 
-# --------------------------------------------------
-# 4. Class mapping
-# --------------------------------------------------
+# ==================================================
+# DATA
+# ==================================================
 
 train_df = pd.read_csv(TRAIN_CSV)
 val_df = pd.read_csv(VAL_CSV)
@@ -125,14 +145,15 @@ print(
 )
 
 
-# --------------------------------------------------
-# 5. Dataset
-# --------------------------------------------------
+# ==================================================
+# DATASETS
+# ==================================================
 
 train_dataset = BirdSoundDataset(
     csv_path=TRAIN_CSV,
     class_to_idx=class_to_idx,
-    max_segments_per_recording=MAX_SEGMENTS_PER_RECORDING
+    max_segments_per_recording=MAX_SEGMENTS_PER_RECORDING,
+    seed=SEED
 )
 
 val_dataset = BirdSoundDataset(
@@ -144,32 +165,9 @@ print("\nTraining samples:", len(train_dataset))
 print("Validation samples:", len(val_dataset))
 
 
-# --------------------------------------------------
-# 6. DataLoader
-# --------------------------------------------------
-
-train_loader = DataLoader(
-    train_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=True,
-    num_workers=NUM_WORKERS,
-    pin_memory=True,
-    persistent_workers=False
-)
-
-val_loader = DataLoader(
-    val_dataset,
-    batch_size=BATCH_SIZE,
-    shuffle=False,
-    num_workers=NUM_WORKERS,
-    pin_memory=True,
-    persistent_workers=False
-)
-
-
-# --------------------------------------------------
-# 7. Model
-# --------------------------------------------------
+# ==================================================
+# MODEL
+# ==================================================
 
 model = BirdSoundCNN(
     num_classes=num_classes
@@ -188,48 +186,192 @@ scaler = torch.amp.GradScaler(
 )
 
 
-# --------------------------------------------------
-# 8. Training configuration
-# --------------------------------------------------
+# ==================================================
+# CHECKPOINT FUNCTIONS
+# ==================================================
 
-best_val_f1 = 0.0
+def save_checkpoint(
+    epoch,
+    next_batch,
+    best_val_f1,
+    train_loss=None,
+    val_loss=None,
+    val_accuracy=None,
+    val_f1=None
+):
+
+    checkpoint = {
+        "epoch": epoch,
+        "next_batch": next_batch,
+
+        "model_state_dict": model.state_dict(),
+
+        "optimizer_state_dict": optimizer.state_dict(),
+
+        "scaler_state_dict": scaler.state_dict(),
+
+        "class_to_idx": class_to_idx,
+
+        "best_val_f1": best_val_f1,
+
+        "train_loss": train_loss,
+
+        "val_loss": val_loss,
+
+        "val_accuracy": val_accuracy,
+
+        "val_f1": val_f1
+    }
+
+    temporary_path = LATEST_CHECKPOINT + ".tmp"
+
+    torch.save(
+        checkpoint,
+        temporary_path
+    )
+
+    os.replace(
+        temporary_path,
+        LATEST_CHECKPOINT
+    )
+
+
+def load_checkpoint():
+
+    if not os.path.isfile(LATEST_CHECKPOINT):
+        return 0, 0, 0.0
+
+    print("\nCheckpoint found!")
+    print("Loading:", LATEST_CHECKPOINT)
+
+    checkpoint = torch.load(
+        LATEST_CHECKPOINT,
+        map_location=DEVICE,
+        weights_only=False
+    )
+
+    model.load_state_dict(
+        checkpoint["model_state_dict"]
+    )
+
+    optimizer.load_state_dict(
+        checkpoint["optimizer_state_dict"]
+    )
+
+    if "scaler_state_dict" in checkpoint:
+        scaler.load_state_dict(
+            checkpoint["scaler_state_dict"]
+        )
+
+    # Check that the saved classes match the current dataset.
+    saved_classes = checkpoint.get("class_to_idx")
+
+    if saved_classes != class_to_idx:
+        raise ValueError(
+            "Checkpoint classes do not match the current dataset."
+        )
+
+    best_f1 = checkpoint.get(
+        "best_val_f1",
+        0.0
+    )
+
+    # New checkpoint format
+    if "next_batch" in checkpoint:
+
+        start_epoch = checkpoint["epoch"]
+        start_batch = checkpoint["next_batch"]
+
+    else:
+
+        # Compatibility with the previous end-of-epoch format.
+        start_epoch = checkpoint["epoch"]
+        start_batch = 0
+
+    print("Resuming from epoch:", start_epoch + 1)
+    print("Resuming from batch:", start_batch)
+
+    return start_epoch, start_batch, best_f1
+
+
+# ==================================================
+# LOAD CHECKPOINT
+# ==================================================
+
+start_epoch, start_batch, best_val_f1 = load_checkpoint()
+
+
+# ==================================================
+# TRAINING
+# ==================================================
 
 print("\nStarting training...")
 
+for epoch in range(start_epoch, EPOCHS):
 
-# --------------------------------------------------
-# 9. Training loop
-# --------------------------------------------------
-
-for epoch in range(EPOCHS):
-
-    print(f"\n{'=' * 50}")
+    print("\n" + "=" * 60)
     print(f"Epoch {epoch + 1}/{EPOCHS}")
-    print(f"{'=' * 50}")
+    print("=" * 60)
 
-    # Update dynamic sampling
+    # Select the same segments for this epoch,
+    # including when resuming from a checkpoint.
     train_dataset.set_epoch(epoch)
-
-    # ----------------------------------------------
-    # Training
-    # ----------------------------------------------
 
     model.train()
 
-    train_loss = torch.zeros(
-        1,
-        device=DEVICE
+    # --------------------------------------------------
+    # Deterministic shuffle
+    # --------------------------------------------------
+
+    generator = torch.Generator()
+
+    generator.manual_seed(SEED + epoch)
+
+    indices = torch.randperm(
+        len(train_dataset),
+        generator=generator
+    ).tolist()
+
+    total_batches = (
+        len(indices) + BATCH_SIZE - 1
+    ) // BATCH_SIZE
+
+    # Skip batches already completed before interruption.
+    remaining_indices = indices[
+        start_batch * BATCH_SIZE:
+    ]
+
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=BATCH_SIZE,
+        sampler=remaining_indices,
+        num_workers=NUM_WORKERS,
+        pin_memory=(DEVICE.type == "cuda"),
+        persistent_workers=False
     )
+
+    print("Total batches:", total_batches)
+    print("Starting from batch:", start_batch)
+
+    train_loss = 0.0
 
     train_predictions = []
     train_targets = []
+
+    # --------------------------------------------------
+    # Training batches
+    # --------------------------------------------------
 
     progress_bar = tqdm(
         train_loader,
         desc="Training"
     )
 
-    for mel_specs, labels in progress_bar:
+    for local_batch_idx, (mel_specs, labels) in enumerate(
+        progress_bar
+    ):
+
+        batch_idx = start_batch + local_batch_idx
 
         mel_specs = mel_specs.to(
             DEVICE,
@@ -241,7 +383,9 @@ for epoch in range(EPOCHS):
             non_blocking=True
         )
 
-        optimizer.zero_grad(set_to_none=True)
+        optimizer.zero_grad(
+            set_to_none=True
+        )
 
         with torch.autocast(
             device_type=DEVICE.type,
@@ -262,52 +406,103 @@ for epoch in range(EPOCHS):
 
         scaler.update()
 
-        train_loss += loss.detach()
+        train_loss += loss.detach().item()
+        train_batch_count += 1
 
         predictions = outputs.argmax(dim=1)
 
         train_predictions.append(
-            predictions.detach()
+            predictions.detach().cpu()
         )
 
         train_targets.append(
-            labels.detach()
+            labels.detach().cpu()
         )
 
-    train_loss = (
-        train_loss / len(train_loader)
-    ).item()
+        progress_bar.set_postfix(
+            loss=f"{loss.item():.4f}"
+        )
 
-    train_predictions = torch.cat(
-        train_predictions
-    ).cpu().numpy()
+        next_batch = batch_idx + 1
 
-    train_targets = torch.cat(
-        train_targets
-    ).cpu().numpy()
+        # --------------------------------------------------
+        # Periodic checkpoint
+        # --------------------------------------------------
 
-    train_accuracy = accuracy_score(
-        train_targets,
-        train_predictions
-    )
+        if (
+            next_batch % CHECKPOINT_EVERY_N_BATCHES == 0
+            or next_batch == total_batches
+        ):
 
-    train_f1 = f1_score(
-        train_targets,
-        train_predictions,
-        average="macro",
-        zero_division=0
-    )
+            save_checkpoint(
+                epoch=epoch,
+                next_batch=next_batch,
+                best_val_f1=best_val_f1
+            )
 
-    # ----------------------------------------------
-    # Validation
-    # ----------------------------------------------
+            print(
+                f"\nCheckpoint saved "
+                f"(epoch {epoch + 1}, batch {next_batch})"
+            )
+
+    # --------------------------------------------------
+    # Training metrics
+    # --------------------------------------------------
+
+    if train_predictions:
+
+        train_predictions = torch.cat(
+            train_predictions
+        ).numpy()
+
+        train_targets = torch.cat(
+            train_targets
+        ).numpy()
+
+        train_loss /= max(train_batch_count, 1)
+
+        train_accuracy = accuracy_score(
+            train_targets,
+            train_predictions
+        )
+
+        train_f1 = f1_score(
+            train_targets,
+            train_predictions,
+            average="macro",
+            zero_division=0
+        )
+
+        print("\nTraining results:")
+        print(f"Loss:     {train_loss:.4f}")
+        print(f"Accuracy: {train_accuracy:.4f}")
+        print(f"Macro F1: {train_f1:.4f}")
+
+    else:
+
+        print(
+            "\nTraining batches already completed. "
+            "Proceeding to validation."
+        )
+
+        train_loss = None
+
+    # ==================================================
+    # VALIDATION
+    # ==================================================
 
     model.eval()
 
-    val_loss = torch.zeros(
-        1,
-        device=DEVICE
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=BATCH_SIZE,
+        shuffle=False,
+        num_workers=NUM_WORKERS,
+        pin_memory=(DEVICE.type == "cuda"),
+        persistent_workers=False
     )
+
+    val_loss = 0.0
 
     val_predictions = []
     val_targets = []
@@ -344,29 +539,27 @@ for epoch in range(EPOCHS):
                     labels
                 )
 
-            val_loss += loss.detach()
+            val_loss += loss.detach().item()
 
             predictions = outputs.argmax(dim=1)
 
             val_predictions.append(
-                predictions.detach()
+                predictions.cpu()
             )
 
             val_targets.append(
-                labels.detach()
+                labels.cpu()
             )
 
-    val_loss = (
-        val_loss / len(val_loader)
-    ).item()
+    val_loss /= len(val_loader)
 
     val_predictions = torch.cat(
         val_predictions
-    ).cpu().numpy()
+    ).numpy()
 
     val_targets = torch.cat(
         val_targets
-    ).cpu().numpy()
+    ).numpy()
 
     val_accuracy = accuracy_score(
         val_targets,
@@ -380,79 +573,70 @@ for epoch in range(EPOCHS):
         zero_division=0
     )
 
-    # ----------------------------------------------
-    # Results
-    # ----------------------------------------------
-
-    print("\nTraining results:")
-    print(f"Loss:     {train_loss:.4f}")
-    print(f"Accuracy: {train_accuracy:.4f}")
-    print(f"Macro F1: {train_f1:.4f}")
+    # ==================================================
+    # RESULTS
+    # ==================================================
 
     print("\nValidation results:")
+
     print(f"Loss:     {val_loss:.4f}")
     print(f"Accuracy: {val_accuracy:.4f}")
     print(f"Macro F1: {val_f1:.4f}")
 
-    # ----------------------------------------------
-    # Checkpoint
-    # ----------------------------------------------
+    # ==================================================
+    # BEST MODEL
+    # ==================================================
 
-    checkpoint = {
-        "epoch": epoch + 1,
-
-        "model_state_dict": model.state_dict(),
-
-        "optimizer_state_dict": optimizer.state_dict(),
-
-        "scaler_state_dict": scaler.state_dict(),
-
-        "class_to_idx": class_to_idx,
-
-        "train_loss": train_loss,
-        "train_accuracy": train_accuracy,
-        "train_f1": train_f1,
-
-        "val_loss": val_loss,
-        "val_accuracy": val_accuracy,
-        "val_f1": val_f1,
-
-        "best_val_f1": max(best_val_f1, val_f1)
-    }
-
-    # Save latest checkpoint
-    torch.save(
-        checkpoint,
-        LATEST_CHECKPOINT
-    )
-
-    print("\nLatest checkpoint saved.")
-
-    # Save best model
     if val_f1 > best_val_f1:
 
         best_val_f1 = val_f1
 
         torch.save(
-            checkpoint,
+            {
+                "model_state_dict": model.state_dict(),
+                "class_to_idx": class_to_idx,
+                "val_f1": val_f1,
+                "epoch": epoch + 1
+            },
             BEST_MODEL
         )
 
-        print("Best model updated!")
+        print("\nBest model updated!")
 
-    print("\nBest validation Macro F1:", best_val_f1)
+    print(
+        "\nBest validation Macro F1:",
+        best_val_f1
+    )
+
+    # ==================================================
+    # END-OF-EPOCH CHECKPOINT
+    # ==================================================
+
+    # epoch + 1 means the next epoch to start.
+    save_checkpoint(
+        epoch=epoch + 1,
+        next_batch=0,
+        best_val_f1=best_val_f1,
+        train_loss=train_loss,
+        val_loss=val_loss,
+        val_accuracy=val_accuracy,
+        val_f1=val_f1
+    )
+
+    print("\nEpoch checkpoint saved.")
+    
+    # Reset batch counter for the next epoch
+    start_batch = 0
 
 
-# --------------------------------------------------
-# 10. Training completed
-# --------------------------------------------------
+# ==================================================
+# TRAINING COMPLETED
+# ==================================================
 
-print("\nTraining completed!")
+print("\n" + "=" * 60)
+print("TRAINING COMPLETED!")
+print("=" * 60)
 
-print(
-    "Best validation Macro F1:",
-    best_val_f1
-)
-
+print("Best validation Macro F1:", best_val_f1)
 print("Best model:", BEST_MODEL)
 print("Latest checkpoint:", LATEST_CHECKPOINT)

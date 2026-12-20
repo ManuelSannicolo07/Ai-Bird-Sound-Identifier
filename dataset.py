@@ -28,6 +28,12 @@ class BirdSoundDataset(Dataset):
 
         self.df = self.full_df.copy()
 
+        if self.full_df.empty:
+            raise ValueError(
+                f"Dataset is empty: {csv_path}"
+            )
+
+        # Sample segments if required
         if self.max_segments_per_recording is not None:
             self.set_epoch(0)
 
