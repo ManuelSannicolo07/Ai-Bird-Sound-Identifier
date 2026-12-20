@@ -1,2 +1,16 @@
 .venv/
-venv/
+__pycache__/
+*.pyc
+
+results/
+plots/
+segments/
+models/
+
+*.pth
+*.pt
+*.ogg
+*.wav
+*.npy
+
+.env
