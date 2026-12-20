@@ -421,9 +421,26 @@ plt.ylabel("Amplitude")
 
 plt.ylim(-0.05, 0.05)
 plt.grid()
-plt.show()
+# plt.show()
 
 print("Maximum amplitude:", np.max(np.abs(audio)))
 print("Minimum amplitude:", np.min(audio))
 print("Standard deviation:", np.std(audio))
 print("RMS:", np.sqrt(np.mean(audio ** 2)))
+
+
+#=================================================
+# Audio Segmentation
+#=================================================
+
+import preprocessing
+
+segments = preprocessing.segment_audio(
+    audio,
+    sample_rate,
+    segment_duration=config.SEGMENT_DURATION,
+    overlap=config.OVERLAP
+)
+
+
+

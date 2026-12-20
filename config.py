@@ -9,3 +9,13 @@ PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
 PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
 
+SEGMENT_DURATION = 5
+OVERLAP = 0.5
+
+PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
+
+
+# execute file to create directories
+os.makedirs(PATH_SEGMENTS, exist_ok=True)
+os.makedirs(PATH_PLOTS, exist_ok=True)
+os.makedirs(PATH_RESULTS, exist_ok=True)
