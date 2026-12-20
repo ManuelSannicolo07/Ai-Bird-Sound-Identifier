@@ -1,15 +1,19 @@
-
 import os
-import torch
-import pandas as pd
+import random
 
-from torch.utils.data import DataLoader
+import numpy as np
+import pandas as pd
+import torch
+
 from torch import nn
 from torch.optim import Adam
+from torch.utils.data import DataLoader
+
 from sklearn.metrics import f1_score, accuracy_score
 from tqdm.auto import tqdm
 
 import config
+
 from dataset import BirdSoundDataset
 from model import BirdSoundCNN
 
@@ -18,26 +22,88 @@ from model import BirdSoundCNN
 # 1. Configuration
 # --------------------------------------------------
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+DEVICE = torch.device(
+    "cuda" if torch.cuda.is_available() else "cpu"
+)
 
 BATCH_SIZE = 32
 EPOCHS = 5
 LEARNING_RATE = 0.001
+
 MAX_SEGMENTS_PER_RECORDING = 32
 
-TRAIN_CSV = "/kaggle/input/datasets/manuelsannicol/bird-recognizer-prepared-metadata/train_segments.csv"
-VAL_CSV = "/kaggle/input/datasets/manuelsannicol/bird-recognizer-prepared-metadata/val_segments.csv"
+NUM_WORKERS = 4
+
+USE_AMP = DEVICE.type == "cuda"
+
+TRAIN_CSV = config.PATH_TRAIN_SEGMENTS
+VAL_CSV = config.PATH_VAL_SEGMENTS
 
 os.makedirs(config.PATH_MODELS, exist_ok=True)
 
+LATEST_CHECKPOINT = os.path.join(
+    config.PATH_MODELS,
+    "latest_checkpoint.pth"
+)
+
+BEST_MODEL = os.path.join(
+    config.PATH_MODELS,
+    "best_model.pth"
+)
+
 
 # --------------------------------------------------
-# 2. Class mapping
+# 2. Reproducibility
+# --------------------------------------------------
+
+SEED = 42
+
+random.seed(SEED)
+np.random.seed(SEED)
+torch.manual_seed(SEED)
+
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(SEED)
+
+
+# --------------------------------------------------
+# 3. Check environment
+# --------------------------------------------------
+
+print("Device:", DEVICE)
+
+if torch.cuda.is_available():
+
+    print("GPU:", torch.cuda.get_device_name(0))
+
+    print(
+        "Number of GPUs:",
+        torch.cuda.device_count()
+    )
+
+print("Training CSV:", TRAIN_CSV)
+print("Validation CSV:", VAL_CSV)
+
+if not os.path.isfile(TRAIN_CSV):
+    raise FileNotFoundError(TRAIN_CSV)
+
+if not os.path.isfile(VAL_CSV):
+    raise FileNotFoundError(VAL_CSV)
+
+if not os.path.isdir(config.PATH_TRAIN_AUDIO):
+    raise FileNotFoundError(config.PATH_TRAIN_AUDIO)
+
+
+# --------------------------------------------------
+# 4. Class mapping
 # --------------------------------------------------
 
 train_df = pd.read_csv(TRAIN_CSV)
+val_df = pd.read_csv(VAL_CSV)
 
-classes = sorted(train_df["primary_label"].unique())
+classes = sorted(
+    train_df["primary_label"].unique()
+)
 
 class_to_idx = {
     class_name: index
@@ -46,12 +112,21 @@ class_to_idx = {
 
 num_classes = len(class_to_idx)
 
-print("Device:", DEVICE)
-print("Number of classes:", num_classes)
+print("\nNumber of classes:", num_classes)
+
+missing_classes = (
+    set(classes)
+    - set(val_df["primary_label"].unique())
+)
+
+print(
+    "Classes missing in validation:",
+    len(missing_classes)
+)
 
 
 # --------------------------------------------------
-# 3. Dataset and DataLoader
+# 5. Dataset
 # --------------------------------------------------
 
 train_dataset = BirdSoundDataset(
@@ -65,28 +140,40 @@ val_dataset = BirdSoundDataset(
     class_to_idx=class_to_idx
 )
 
+print("\nTraining samples:", len(train_dataset))
+print("Validation samples:", len(val_dataset))
+
+
+# --------------------------------------------------
+# 6. DataLoader
+# --------------------------------------------------
+
 train_loader = DataLoader(
     train_dataset,
     batch_size=BATCH_SIZE,
     shuffle=True,
-    num_workers=2,
-    pin_memory=True
+    num_workers=NUM_WORKERS,
+    pin_memory=True,
+    persistent_workers=False
 )
 
 val_loader = DataLoader(
     val_dataset,
     batch_size=BATCH_SIZE,
     shuffle=False,
-    num_workers=2,
-    pin_memory=True
+    num_workers=NUM_WORKERS,
+    pin_memory=True,
+    persistent_workers=False
 )
 
 
 # --------------------------------------------------
-# 4. Model, loss and optimizer
+# 7. Model
 # --------------------------------------------------
 
-model = BirdSoundCNN(num_classes=num_classes).to(DEVICE)
+model = BirdSoundCNN(
+    num_classes=num_classes
+).to(DEVICE)
 
 criterion = nn.CrossEntropyLoss()
 
@@ -95,52 +182,109 @@ optimizer = Adam(
     lr=LEARNING_RATE
 )
 
+scaler = torch.amp.GradScaler(
+    "cuda",
+    enabled=USE_AMP
+)
+
 
 # --------------------------------------------------
-# 5. Training loop
+# 8. Training configuration
 # --------------------------------------------------
 
 best_val_f1 = 0.0
 
+print("\nStarting training...")
+
+
+# --------------------------------------------------
+# 9. Training loop
+# --------------------------------------------------
+
 for epoch in range(EPOCHS):
 
-    print(f"\nEpoch {epoch + 1}/{EPOCHS}")
+    print(f"\n{'=' * 50}")
+    print(f"Epoch {epoch + 1}/{EPOCHS}")
+    print(f"{'=' * 50}")
 
-    # Update dynamic segment sampling
+    # Update dynamic sampling
     train_dataset.set_epoch(epoch)
+
+    # ----------------------------------------------
+    # Training
+    # ----------------------------------------------
 
     model.train()
 
-    train_loss = 0.0
+    train_loss = torch.zeros(
+        1,
+        device=DEVICE
+    )
+
     train_predictions = []
     train_targets = []
 
-    progress_bar = tqdm(train_loader, desc="Training")
+    progress_bar = tqdm(
+        train_loader,
+        desc="Training"
+    )
 
     for mel_specs, labels in progress_bar:
 
-        mel_specs = mel_specs.to(DEVICE, non_blocking=True)
-        labels = labels.to(DEVICE, non_blocking=True)
+        mel_specs = mel_specs.to(
+            DEVICE,
+            non_blocking=True
+        )
 
-        optimizer.zero_grad()
+        labels = labels.to(
+            DEVICE,
+            non_blocking=True
+        )
 
-        outputs = model(mel_specs)
+        optimizer.zero_grad(set_to_none=True)
 
-        loss = criterion(outputs, labels)
+        with torch.autocast(
+            device_type=DEVICE.type,
+            dtype=torch.float16,
+            enabled=USE_AMP
+        ):
 
-        loss.backward()
-        optimizer.step()
+            outputs = model(mel_specs)
 
-        train_loss += loss.item()
+            loss = criterion(
+                outputs,
+                labels
+            )
+
+        scaler.scale(loss).backward()
+
+        scaler.step(optimizer)
+
+        scaler.update()
+
+        train_loss += loss.detach()
 
         predictions = outputs.argmax(dim=1)
 
-        train_predictions.extend(predictions.cpu().numpy())
-        train_targets.extend(labels.cpu().numpy())
+        train_predictions.append(
+            predictions.detach()
+        )
 
-        progress_bar.set_postfix(loss=loss.item())
+        train_targets.append(
+            labels.detach()
+        )
 
-    train_loss /= len(train_loader)
+    train_loss = (
+        train_loss / len(train_loader)
+    ).item()
+
+    train_predictions = torch.cat(
+        train_predictions
+    ).cpu().numpy()
+
+    train_targets = torch.cat(
+        train_targets
+    ).cpu().numpy()
 
     train_accuracy = accuracy_score(
         train_targets,
@@ -154,38 +298,75 @@ for epoch in range(EPOCHS):
         zero_division=0
     )
 
-
-    # --------------------------------------------------
-    # 6. Validation
-    # --------------------------------------------------
+    # ----------------------------------------------
+    # Validation
+    # ----------------------------------------------
 
     model.eval()
 
-    val_loss = 0.0
+    val_loss = torch.zeros(
+        1,
+        device=DEVICE
+    )
+
     val_predictions = []
     val_targets = []
 
     with torch.no_grad():
 
-        progress_bar = tqdm(val_loader, desc="Validation")
+        progress_bar = tqdm(
+            val_loader,
+            desc="Validation"
+        )
 
         for mel_specs, labels in progress_bar:
 
-            mel_specs = mel_specs.to(DEVICE, non_blocking=True)
-            labels = labels.to(DEVICE, non_blocking=True)
+            mel_specs = mel_specs.to(
+                DEVICE,
+                non_blocking=True
+            )
 
-            outputs = model(mel_specs)
+            labels = labels.to(
+                DEVICE,
+                non_blocking=True
+            )
 
-            loss = criterion(outputs, labels)
+            with torch.autocast(
+                device_type=DEVICE.type,
+                dtype=torch.float16,
+                enabled=USE_AMP
+            ):
 
-            val_loss += loss.item()
+                outputs = model(mel_specs)
+
+                loss = criterion(
+                    outputs,
+                    labels
+                )
+
+            val_loss += loss.detach()
 
             predictions = outputs.argmax(dim=1)
 
-            val_predictions.extend(predictions.cpu().numpy())
-            val_targets.extend(labels.cpu().numpy())
+            val_predictions.append(
+                predictions.detach()
+            )
 
-    val_loss /= len(val_loader)
+            val_targets.append(
+                labels.detach()
+            )
+
+    val_loss = (
+        val_loss / len(val_loader)
+    ).item()
+
+    val_predictions = torch.cat(
+        val_predictions
+    ).cpu().numpy()
+
+    val_targets = torch.cat(
+        val_targets
+    ).cpu().numpy()
 
     val_accuracy = accuracy_score(
         val_targets,
@@ -199,43 +380,79 @@ for epoch in range(EPOCHS):
         zero_division=0
     )
 
+    # ----------------------------------------------
+    # Results
+    # ----------------------------------------------
 
-    # --------------------------------------------------
-    # 7. Results
-    # --------------------------------------------------
+    print("\nTraining results:")
+    print(f"Loss:     {train_loss:.4f}")
+    print(f"Accuracy: {train_accuracy:.4f}")
+    print(f"Macro F1: {train_f1:.4f}")
 
-    print(f"\nTraining Loss:   {train_loss:.4f}")
-    print(f"Training Accuracy: {train_accuracy:.4f}")
-    print(f"Training Macro F1: {train_f1:.4f}")
+    print("\nValidation results:")
+    print(f"Loss:     {val_loss:.4f}")
+    print(f"Accuracy: {val_accuracy:.4f}")
+    print(f"Macro F1: {val_f1:.4f}")
 
-    print(f"\nValidation Loss: {val_loss:.4f}")
-    print(f"Validation Accuracy: {val_accuracy:.4f}")
-    print(f"Validation Macro F1: {val_f1:.4f}")
+    # ----------------------------------------------
+    # Checkpoint
+    # ----------------------------------------------
 
+    checkpoint = {
+        "epoch": epoch + 1,
 
-    # --------------------------------------------------
-    # 8. Save best model
-    # --------------------------------------------------
+        "model_state_dict": model.state_dict(),
 
+        "optimizer_state_dict": optimizer.state_dict(),
+
+        "scaler_state_dict": scaler.state_dict(),
+
+        "class_to_idx": class_to_idx,
+
+        "train_loss": train_loss,
+        "train_accuracy": train_accuracy,
+        "train_f1": train_f1,
+
+        "val_loss": val_loss,
+        "val_accuracy": val_accuracy,
+        "val_f1": val_f1,
+
+        "best_val_f1": max(best_val_f1, val_f1)
+    }
+
+    # Save latest checkpoint
+    torch.save(
+        checkpoint,
+        LATEST_CHECKPOINT
+    )
+
+    print("\nLatest checkpoint saved.")
+
+    # Save best model
     if val_f1 > best_val_f1:
 
         best_val_f1 = val_f1
 
-        checkpoint = {
-            "epoch": epoch + 1,
-            "model_state_dict": model.state_dict(),
-            "optimizer_state_dict": optimizer.state_dict(),
-            "class_to_idx": class_to_idx,
-            "val_f1": val_f1,
-            "val_accuracy": val_accuracy
-        }
-
         torch.save(
             checkpoint,
-            os.path.join(config.PATH_MODELS, "best_model.pth")
+            BEST_MODEL
         )
 
-        print("Best model saved!")
+        print("Best model updated!")
+
+    print("\nBest validation Macro F1:", best_val_f1)
+
+
+# --------------------------------------------------
+# 10. Training completed
+# --------------------------------------------------
 
 print("\nTraining completed!")
-print("Best validation Macro F1:", best_val_f1)
+
+print(
+    "Best validation Macro F1:",
+    best_val_f1
+)
+
+print("Best model:", BEST_MODEL)
+print("Latest checkpoint:", LATEST_CHECKPOINT)

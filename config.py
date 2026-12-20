@@ -1,21 +1,70 @@
 import os
 
+# --------------------------------------------------
+# Project paths
+# --------------------------------------------------
+
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-if os.path.exists("/kaggle/input/competitions/birdclef-2025"):
-    PATH_DATASET = "/kaggle/input/competitions/birdclef-2025"
-else:
-    PATH_DATASET = r"C:\Users\Utente\.cache\kagglehub\competitions\birdclef-2025"
+KAGGLE_INPUT = "/kaggle/input"
+
+# Audio dataset
+_possible_dataset_paths = [
+    os.path.join(KAGGLE_INPUT, "competitions", "birdclef-2025"),
+    os.path.join(KAGGLE_INPUT, "birdclef-2025"),
+]
+
+PATH_DATASET = os.environ.get("BIRD_DATASET_PATH")
+
+if PATH_DATASET is None:
+    for path in _possible_dataset_paths:
+        if os.path.isdir(os.path.join(path, "train_audio")):
+            PATH_DATASET = path
+            break
+
+if PATH_DATASET is None:
+    raise FileNotFoundError(
+        "BirdCLEF dataset not found. "
+        "Check that the BirdCLEF 2025 dataset is attached to the notebook."
+    )
 
 PATH_TRAIN_CSV = os.path.join(PATH_DATASET, "train.csv")
 PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 
+# Metadata CSV
+PATH_METADATA = os.environ.get(
+    "BIRD_METADATA_PATH",
+    os.path.join(KAGGLE_INPUT, "datasets", "manuelsannicol",
+                 "bird-recognizer-prepared-metadata")
+)
+
+PATH_TRAIN_SEGMENTS = os.path.join(
+    PATH_METADATA,
+    "train_segments.csv"
+)
+
+PATH_VAL_SEGMENTS = os.path.join(
+    PATH_METADATA,
+    "val_segments.csv"
+)
+
+# Output directories
 PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
 PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
 PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
 PATH_MODELS = os.path.join(PROJECT_DIR, "models")
 
+for path in [
+    PATH_RESULTS,
+    PATH_PLOTS,
+    PATH_SEGMENTS,
+    PATH_MODELS
+]:
+    os.makedirs(path, exist_ok=True)
+
+# --------------------------------------------------
 # Audio preprocessing configuration
+# --------------------------------------------------
 
 SAMPLE_RATE = 32000
 SEGMENT_DURATION = 5
@@ -28,6 +77,3 @@ FMIN = 0
 FMAX = SAMPLE_RATE // 2
 
 OVERLAP = 0.5
-
-for path in [PATH_RESULTS, PATH_PLOTS, PATH_SEGMENTS, PATH_MODELS]:
-    os.makedirs(path, exist_ok=True)

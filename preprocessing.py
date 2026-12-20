@@ -1,4 +1,5 @@
 import os
+
 import numpy as np
 import pandas as pd
 import soundfile as sf
@@ -6,7 +7,13 @@ import librosa
 
 import config
 
-def segment_audio(audio, sample_rate, segment_duration=5, overlap=0.5):
+
+def segment_audio(
+    audio,
+    sample_rate,
+    segment_duration=5,
+    overlap=0.5
+):
 
     segment_samples = int(segment_duration * sample_rate)
     hop_samples = int(segment_samples * (1 - overlap))
@@ -19,7 +26,6 @@ def segment_audio(audio, sample_rate, segment_duration=5, overlap=0.5):
         end = start + segment_samples
         segment = audio[start:end]
 
-        # Add zero-padding to incomplete segments
         if len(segment) < segment_samples:
             segment = np.pad(
                 segment,
@@ -32,7 +38,6 @@ def segment_audio(audio, sample_rate, segment_duration=5, overlap=0.5):
             "end_time": min(end / sample_rate, len(audio) / sample_rate)
         })
 
-        # Stop when the recording is fully covered
         if end >= len(audio):
             break
 
@@ -41,14 +46,17 @@ def segment_audio(audio, sample_rate, segment_duration=5, overlap=0.5):
     return segments
 
 
-def generate_segments_metadata(df: pd.DataFrame, segment_duration=5, overlap=0.5):
+def generate_segments_metadata(
+    df: pd.DataFrame,
+    segment_duration=5,
+    overlap=0.5
+):
 
     metadata = []
 
     for i, row in df.iterrows():
 
         duration = row["duration"]
-
         hop_duration = segment_duration * (1 - overlap)
 
         start = 0
@@ -81,21 +89,35 @@ def extract_mel_spectrogram(
     segment_duration=config.SEGMENT_DURATION,
     n_fft=config.N_FFT,
     hop_length=config.HOP_LENGTH,
-    n_mels= config.N_MELS
+    n_mels=config.N_MELS
 ):
-    # Audio path
+
+    # --------------------------------------------------
+    # 1. Audio path
+    # --------------------------------------------------
+
     audio_path = os.path.join(
         config.PATH_TRAIN_AUDIO,
         filename
     )
 
-    sample_rate = config.SAMPLE_RATE # 32000
-    segment_samples = int(segment_duration * sample_rate)
+    if not os.path.isfile(audio_path):
+        raise FileNotFoundError(
+            f"Audio file not found: {audio_path}"
+        )
 
-    # Convert time into samples
-    start_sample = int(start_time * sample_rate)
+    # --------------------------------------------------
+    # 2. Read audio using its original sample rate
+    # --------------------------------------------------
 
-    # Read only the required audio segment
+    original_sample_rate = sf.info(audio_path).samplerate
+
+    start_sample = int(start_time * original_sample_rate)
+
+    segment_samples = int(
+        segment_duration * original_sample_rate
+    )
+
     audio, _ = sf.read(
         audio_path,
         start=start_sample,
@@ -103,25 +125,63 @@ def extract_mel_spectrogram(
         dtype="float32"
     )
 
-    # Pad if the segment is shorter than 5 seconds
-    if len(audio) < segment_samples:
-        audio = np.pad(
+    # --------------------------------------------------
+    # 3. Convert stereo to mono
+    # --------------------------------------------------
+
+    if audio.ndim == 2:
+        audio = np.mean(audio, axis=1)
+
+    # --------------------------------------------------
+    # 4. Resample if necessary
+    # --------------------------------------------------
+
+    if original_sample_rate != config.SAMPLE_RATE:
+
+        audio = librosa.resample(
             audio,
-            (0, segment_samples - len(audio))
+            orig_sr=original_sample_rate,
+            target_sr=config.SAMPLE_RATE
         )
 
-    # Generate Mel Spectrogram
+    audio = audio.astype(np.float32)
+
+    # --------------------------------------------------
+    # 5. Ensure fixed segment length
+    # --------------------------------------------------
+
+    target_samples = int(
+        segment_duration * config.SAMPLE_RATE
+    )
+
+    if len(audio) < target_samples:
+
+        audio = np.pad(
+            audio,
+            (0, target_samples - len(audio))
+        )
+
+    else:
+        audio = audio[:target_samples]
+
+    # --------------------------------------------------
+    # 6. Generate Mel Spectrogram
+    # --------------------------------------------------
+
     mel_spec = librosa.feature.melspectrogram(
         y=audio,
-        sr=sample_rate,
+        sr=config.SAMPLE_RATE,
         n_fft=n_fft,
         hop_length=hop_length,
         n_mels=n_mels,
-        fmin=0,
-        fmax=sample_rate // 2
+        fmin=config.FMIN,
+        fmax=config.FMAX
     )
 
-    # Convert power spectrogram to decibels
+    # --------------------------------------------------
+    # 7. Convert to decibels
+    # --------------------------------------------------
+
     mel_spec_db = librosa.power_to_db(
         mel_spec,
         ref=np.max
