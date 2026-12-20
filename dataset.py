@@ -1,3 +1,4 @@
+
 import pandas as pd
 import torch
 from torch.utils.data import Dataset
@@ -6,33 +7,67 @@ import preprocessing
 
 
 class BirdSoundDataset(Dataset):
-    def __init__(self, csv_path, class_to_idx):
-        self.df = pd.read_csv(csv_path)
+
+    def __init__(
+        self,
+        csv_path,
+        class_to_idx,
+        max_segments_per_recording=None,
+        seed=42
+    ):
+        self.full_df = pd.read_csv(csv_path)
         self.class_to_idx = class_to_idx
-        
+
+        self.max_segments_per_recording = max_segments_per_recording
+        self.seed = seed
+
+        self.df = self.full_df.copy()
+
+        if self.max_segments_per_recording is not None:
+            self.set_epoch(0)
+
+    def set_epoch(self, epoch):
+
+        if self.max_segments_per_recording is None:
+            return
+
+        sampled_groups = []
+
+        for filename, group in self.full_df.groupby("filename"):
+
+            n = min(
+                len(group),
+                self.max_segments_per_recording
+            )
+
+            sampled_group = group.sample(
+                n=n,
+                random_state=self.seed + epoch
+            )
+
+            sampled_groups.append(sampled_group)
+
+        self.df = pd.concat(
+            sampled_groups,
+            ignore_index=True
+        )
+
     def __len__(self):
         return len(self.df)
-    
+
     def __getitem__(self, index):
+
         row = self.df.iloc[index]
-        
-        #extract MEL spectogram
+
         mel_spec = preprocessing.extract_mel_spectrogram(
-            filename= row["filename"],
-            start_time= row["start_time"]
-        ) 
-        
-        #convert to PyTorch tensor
+            filename=row["filename"],
+            start_time=row["start_time"]
+        )
+
         mel_spec = torch.from_numpy(mel_spec).float()
-        
-        # Add channel dimension
         mel_spec = mel_spec.unsqueeze(0)
-        
-        #Convert special label into intefer
+
         label = self.class_to_idx[row["primary_label"]]
-        label = torch.tensor(label, dtype = torch.long)
-        
+        label = torch.tensor(label, dtype=torch.long)
+
         return mel_spec, label
-    
-    
-        

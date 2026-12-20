@@ -67,12 +67,34 @@ segments_df = preprocessing.generate_segments_metadata(
 recordings = df[["filename", "primary_label"]].drop_duplicates()
 
 # Split recordings, preserving species distribution
-train_files, val_files = train_test_split(
-    recordings,
-    test_size=0.2,
-    random_state=42,
-    stratify=recordings["primary_label"]
-)
+# Split recordings, preserving species distribution
+train_files = []
+val_files = []
+
+for label, group in recordings.groupby("primary_label"):
+
+    # A single recording cannot be split between training and validation
+    if len(group) < 2:
+        train_files.extend(group["filename"].tolist())
+        continue
+
+    train_group, val_group = train_test_split(
+        group,
+        test_size=0.2,
+        random_state=42
+    )
+
+    train_files.extend(train_group["filename"].tolist())
+    val_files.extend(val_group["filename"].tolist())
+
+train_files = recordings[
+    recordings["filename"].isin(train_files)
+].copy()
+
+val_files = recordings[
+    recordings["filename"].isin(val_files)
+].copy()
+
 
 # Assign segments based on their original recording
 train_df = segments_df[
@@ -92,6 +114,15 @@ print("Validation recordings:", val_df["filename"].nunique())
 # Check for data leakage
 overlap = set(train_df["filename"]) & set(val_df["filename"])
 print("Overlapping recordings:", len(overlap))
+
+# Check class distribution
+train_classes = set(train_df["primary_label"].unique())
+val_classes = set(val_df["primary_label"].unique())
+
+print("Training classes:", len(train_classes))
+print("Validation classes:", len(val_classes))
+print("Classes missing in validation:", train_classes - val_classes)
+print("Unknown validation classes:", val_classes - train_classes)
 
 train_df.to_csv(
     os.path.join(config.PATH_RESULTS, "train_segments.csv"),
