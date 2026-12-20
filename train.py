@@ -25,8 +25,8 @@ EPOCHS = 5
 LEARNING_RATE = 0.001
 MAX_SEGMENTS_PER_RECORDING = 32
 
-TRAIN_CSV = "/kaggle/input/PERCORSO/train_segments.csv"
-VAL_CSV = "/kaggle/input/PERCORSO/val_segments.csv"
+TRAIN_CSV = "/kaggle/input/datasets/manuelsannicol/bird-recognizer-prepared-metadata/train_segments.csv"
+VAL_CSV = "/kaggle/input/datasets/manuelsannicol/bird-recognizer-prepared-metadata/val_segments.csv"
 
 os.makedirs(config.PATH_MODELS, exist_ok=True)
 
