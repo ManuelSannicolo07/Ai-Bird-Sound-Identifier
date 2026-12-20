@@ -8,11 +8,15 @@ PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 
 PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
 PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
+PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
 
 SEGMENT_DURATION = 5
 OVERLAP = 0.5
+N_FFT = 1024
+HOP_LENGTH = 320
+N_MELS = 128
+SAMPLE_RATE = 32000 # every sample uses a frequence of 32K
 
-PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
 
 
 # execute file to create directories
