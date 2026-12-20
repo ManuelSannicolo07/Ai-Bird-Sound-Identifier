@@ -7,3 +7,5 @@ PATH_TAXONOMY_CSV= f"{PATH_DATASET}/taxonomy.csv"
 PATH_TRAIN_AUDIO = os.path.join(PATH_DATASET, "train_audio")
 
 PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
+PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
+
