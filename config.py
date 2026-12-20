@@ -1,17 +1,10 @@
 import os
 
-if os.path.exists("/kaggle/input"):
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-    # Kaggle environment
-    PATH_DATASET = "/kaggle/input/birdclef-2025"
-
-    PROJECT_DIR = "/kaggle/working/bird_recognizer"
-
+if os.path.exists("/kaggle/input/competitions/birdclef-2025"):
+    PATH_DATASET = "/kaggle/input/competitions/birdclef-2025"
 else:
-
-    # Local environment
-    PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-
     PATH_DATASET = r"C:\Users\Utente\.cache\kagglehub\competitions\birdclef-2025"
 
 PATH_TRAIN_CSV = os.path.join(PATH_DATASET, "train.csv")
