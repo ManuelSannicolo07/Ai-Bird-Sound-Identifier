@@ -354,6 +354,8 @@ for epoch in range(start_epoch, EPOCHS):
     print("Starting from batch:", start_batch)
 
     train_loss = 0.0
+    train_batch_count = 0
+
 
     train_predictions = []
     train_targets = []
