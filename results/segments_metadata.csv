@@ -1,8 +1,0 @@
-filename,segment_filename,start_time,end_time
-blhpar1/iNat34452.ogg,segment_0.npy,0.0,5.0
-blhpar1/iNat34452.ogg,segment_1.npy,2.5,7.5
-blhpar1/iNat34452.ogg,segment_2.npy,5.0,10.0
-blhpar1/iNat34452.ogg,segment_3.npy,7.5,12.5
-blhpar1/iNat34452.ogg,segment_4.npy,10.0,15.0
-blhpar1/iNat34452.ogg,segment_5.npy,12.5,17.5
-blhpar1/iNat34452.ogg,segment_6.npy,15.0,18.854625

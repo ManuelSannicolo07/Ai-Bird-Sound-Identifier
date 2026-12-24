@@ -56,10 +56,10 @@ PATH_VAL_SEGMENTS = os.path.join(
 # ==================================================
 # OUTPUT DIRECTORIES
 # ==================================================
-
-PATH_RESULTS = os.path.join(PROJECT_DIR, "results")
-PATH_PLOTS = os.path.join(PROJECT_DIR, "plots")
-PATH_SEGMENTS = os.path.join(PROJECT_DIR, "segments")
+PATH_EVALUATION = os.path.join(PROJECT_DIR, "evaluation")
+PATH_RESULTS = os.path.join(PATH_EVALUATION, "results")
+PATH_PLOTS = os.path.join(PATH_EVALUATION, "plots")
+PATH_SEGMENTS = os.path.join(PATH_EVALUATION, "segments")
 PATH_MODELS = os.path.join(PROJECT_DIR, "models")
 
 for path in [
