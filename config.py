@@ -1,6 +1,10 @@
 import os
+from dotenv import load_dotenv
 
+# Load environment variables from .env
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(PROJECT_DIR, ".env"))
+
 KAGGLE_INPUT = "/kaggle/input"
 
 # ==================================================
@@ -14,16 +18,20 @@ _possible_dataset_paths = [
 
 PATH_DATASET = os.environ.get("BIRD_DATASET_PATH")
 
-if PATH_DATASET is None:
+# If no environment variable is defined, search Kaggle paths.
+if not PATH_DATASET:
     for path in _possible_dataset_paths:
         if os.path.isdir(os.path.join(path, "train_audio")):
             PATH_DATASET = path
             break
 
-if PATH_DATASET is None:
+if not PATH_DATASET or not os.path.isdir(
+    os.path.join(PATH_DATASET, "train_audio")
+):
     raise FileNotFoundError(
         "BirdCLEF dataset not found. "
-        "Check that the dataset is attached to Kaggle."
+        "Check BIRD_DATASET_PATH in your .env file "
+        "or verify that the dataset is attached to Kaggle."
     )
 
 PATH_TRAIN_CSV = os.path.join(PATH_DATASET, "train.csv")
@@ -43,24 +51,28 @@ PATH_METADATA = os.environ.get(
     )
 )
 
-PATH_TRAIN_SEGMENTS = os.path.join(
-    PATH_METADATA,
-    "train_segments.csv"
-)
 
-PATH_VAL_SEGMENTS = os.path.join(
-    PATH_METADATA,
-    "val_segments.csv"
-)
 
 # ==================================================
 # OUTPUT DIRECTORIES
 # ==================================================
+
 PATH_EVALUATION = os.path.join(PROJECT_DIR, "evaluation")
 PATH_RESULTS = os.path.join(PATH_EVALUATION, "results")
 PATH_PLOTS = os.path.join(PATH_EVALUATION, "plots")
 PATH_SEGMENTS = os.path.join(PATH_EVALUATION, "segments")
 PATH_MODELS = os.path.join(PROJECT_DIR, "models")
+
+
+PATH_TRAIN_SEGMENTS = os.path.join(
+    PATH_RESULTS,
+    "train_segments.csv"
+)
+
+PATH_VAL_SEGMENTS = os.path.join(
+    PATH_RESULTS,
+    "val_segments.csv"
+)
 
 for path in [
     PATH_RESULTS,
@@ -101,7 +113,6 @@ NUM_WORKERS = 4
 
 USE_AMP = True
 
-# Save a checkpoint every N training batches.
 CHECKPOINT_EVERY_N_BATCHES = 250
 
 SEED = 42
